@@ -1,3 +1,4 @@
+# Build the mainline release APK on every master push and on manual dispatch.
 name: Build APK
 
 on:
@@ -8,15 +9,36 @@ on:
 permissions:
   contents: write
 
+env:
+  NDK_VERSION: 26.1.10909125
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 10G
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source and submodules
+      - name: Git Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+
+      - name: Restore Git submodule repositories
+        uses: actions/cache@v4
+        with:
+          path: .git/modules
+          key: ${{ runner.os }}-git-submodules-${{ hashFiles('.gitmodules') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-git-submodules-${{ hashFiles('.gitmodules') }}-
+
+      - name: Initialize Git submodules
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive --jobs 4
+          git submodule status --recursive
 
       - name: Verify shared font source assets
         run: python3 tools/check_shared_fonts.py app/src/main/assets/fonts
@@ -46,74 +68,68 @@ jobs:
             git push
           fi
 
-      - name: Set up Java 17
+      - name: Set up Java 17 and Gradle cache
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Set up Android SDK
         shell: bash
         run: |
           set -euo pipefail
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "platform-tools" "ndk;26.1.10909125" "cmake;3.22.1"
-          sudo apt-get update
-          sudo apt-get install -y ninja-build
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platform-tools" "ndk;${NDK_VERSION}" "cmake;3.22.1"
+          python3 -m pip install --break-system-packages --user ninja
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          command -v ninja || true
+          ln -sf "$HOME/.local/bin/ninja" ./ninja
 
-      - name: Initialize submodules
-        run: |
-          git submodule sync --recursive
-          git submodule update --init --recursive --force
-          git submodule status --recursive
-
-      - name: Restore CCache
+      - name: Restore C/C++ compiler cache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          max-size: 3Gi
+          key: android-ndk-${{ env.NDK_VERSION }}
+          max-size: 3G
 
-      - name: Restore Gradle cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: Decode signing keystore
+      - name: Decode release signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.KEY_PASS }}
         shell: bash
         run: |
           set -euo pipefail
-          : "${KEYSTORE_BASE64:?Add KEYSTORE_BASE64 in repository Actions secrets}"
-          : "${KEYSTORE_PASSWORD:?Add KEYSTORE_PASSWORD in repository Actions secrets}"
-          : "${KEY_ALIAS:?Add KEY_ALIAS in repository Actions secrets}"
-          KEY_PASS="${KEY_PASS:-$KEYSTORE_PASSWORD}"
-          echo "$KEYSTORE_BASE64" | base64 --decode > strato-release.keystore
-          test -s strato-release.keystore
-          echo "KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          test -n "${KEYSTORE_BASE64}" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "${KEYSTORE_PASSWORD}" || { echo "Missing KEYSTORE_PASSWORD secret"; exit 1; }
+          KEYSTORE_FILE="$PWD/strato-release.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          KEYSTORE_ALIAS="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD 2>/dev/null | awk '/^Alias name:/{alias=substr($0, index($0, ": ") + 2)} /^Entry type: PrivateKeyEntry/{print alias; exit}')"
+          test -n "$KEYSTORE_ALIAS" || { echo "No private signing key found in keystore"; exit 1; }
+          echo "KEYSTORE_ALIAS=$KEYSTORE_ALIAS" >> "$GITHUB_ENV"
           echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build signed Mainline Release APK
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
+          chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --build-cache --parallel --configure-on-demand \
             assembleMainlineRelease \
             -Pandroid.injected.signing.store.file="$PWD/strato-release.keystore" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
+            -Pandroid.injected.signing.key.alias="$KEYSTORE_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+
+      - name: Show CCache Stats
+        if: success()
+        run: ccache --show-stats
 
       - name: Verify and stage APK
         shell: bash
