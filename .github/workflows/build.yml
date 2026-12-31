@@ -106,7 +106,7 @@ jobs:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
-          ./gradlew --no-daemon --stacktrace --build-cache --parallel --configure-on-demand \\
+          ./gradlew --no-daemon --stacktrace --build-cache --parallel --configure-on-demand \
             assembleMainlineRelease \
             -Pandroid.injected.signing.store.file="$PWD/strato-release.keystore" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
