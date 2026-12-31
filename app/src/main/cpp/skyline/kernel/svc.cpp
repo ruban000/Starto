@@ -971,6 +971,8 @@ namespace skyline::kernel::svc {
             // 6.0.0+
             TotalMemoryAvailableWithoutSystemResource = 21,
             TotalMemoryUsageWithoutSystemResource = 22,
+            // 18.0.0+
+            AliasRegionExtraSize = 28,
         };
 
         InfoState info{static_cast<u32>(ctx.w1)};
@@ -1060,6 +1062,11 @@ namespace skyline::kernel::svc {
 
             case InfoState::TotalMemoryUsageWithoutSystemResource:
                 out = state.process->memory.GetUserMemoryUsage();
+                break;
+
+            case InfoState::AliasRegionExtraSize:
+                // No extra alias region is reserved by Strato's current memory layout.
+                out = 0;
                 break;
 
             case InfoState::UserExceptionContextAddr:
