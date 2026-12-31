@@ -44,7 +44,7 @@ buildTypes {
         minSdk 29
         targetSdk 33
 
-        versionCode 14
+        versionCode 15
         versionName getGitVersionName()
 
         ndk {
