@@ -56,17 +56,8 @@ jobs:
           sed -i "s/versionCode $CURRENT_CODE/versionCode $NEW_CODE/" app/build.gradle
           echo "VersionCode: $CURRENT_CODE -> $NEW_CODE"
 
-      - name: Commit versionCode update
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add app/build.gradle
-          if ! git diff --cached --quiet; then
-            git commit -m "Bump versionCode"
-            git push
-          fi
+      # Keep the incremented versionCode in the build workspace only.
+      # Do not push from Actions: concurrent workflow commits can race and fail fast-forward.
 
       - name: Set up Java 17 and Gradle cache
         uses: actions/setup-java@v4
