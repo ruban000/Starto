@@ -13,6 +13,11 @@ namespace skyline::service::codec {
         return requiredSize;
     }
 
+    // Horizon 16.0.0+ ExEx work buffers no longer include decoder state.
+    static u32 CalculateBufferSizeExEx(i32 sampleRate, i32 channelCount, i32 useLargerFrameSize) {
+        return MaxInputBufferSize + CalculateOutBufferSize(sampleRate, channelCount, useLargerFrameSize ? MaxFrameSizeEx : MaxFrameSizeNormal);
+    }
+
     static u32 CalculateMultiStreamBufferSize(i32 sampleRate, i32 channelCount, i32 streamCount, i32 stereoStreamCount, bool useLargerFrameSize) {
         i32 size{opus_multistream_decoder_get_size(streamCount, stereoStreamCount)};
         if (size <= 0)
@@ -100,6 +105,23 @@ namespace skyline::service::codec {
         LOGD("Creating Opus multi-stream decoder: Sample rate: {}, Channel count: {}, Streams: {} (stereo: {}), Work buffer handle: 0x{:X} (Size: 0x{:X})", parameters.sampleRate, parameters.channelCount, parameters.streamCount, parameters.stereoStreamCount, workBuffer, workBufferSize);
 
         manager.RegisterService(std::make_shared<IHardwareOpusDecoder>(state, manager, parameters, workBufferSize, workBuffer, parametersEx.useLargerFrameSize != 0), session, response);
+        return {};
+    }
+
+    Result IHardwareOpusDecoderManager::GetWorkBufferSizeExEx(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        i32 sampleRate{request.Pop<i32>()};
+        i32 channelCount{request.Pop<i32>()};
+        i32 useLargerFrameSize{request.Pop<i32>()};
+        request.Pop<i32>(); // Just padding
+
+        response.Push<u32>(CalculateBufferSizeExEx(sampleRate, channelCount, useLargerFrameSize));
+        return {};
+    }
+
+    Result IHardwareOpusDecoderManager::GetWorkBufferSizeForMultiStreamExEx(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        auto &parameters{request.inputBuf.at(0).as<MultiStreamParametersEx>()};
+
+        response.Push<u32>(CalculateBufferSizeExEx(parameters.sampleRate, parameters.channelCount, parameters.useLargerFrameSize));
         return {};
     }
 }
