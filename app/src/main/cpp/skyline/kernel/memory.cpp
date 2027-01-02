@@ -504,12 +504,25 @@ namespace skyline::kernel {
     bool MemoryManager::SvcSetMemoryPermission(span<u8> range, memory::Permission permission) {
         std::unique_lock lock{mutex};
         if (!CheckRangeLocked(range, [](const ChunkDescriptor &chunk) {
-                return chunk.state.permissionChangeAllowed && !chunk.attributes.isBorrowed && !chunk.attributes.isIpcLocked;
+                return chunk.state.permissionChangeAllowed && !chunk.attributes.isBorrowed && !chunk.attributes.isIpcLocked && !chunk.attributes.isPermissionLocked;
             }))
             return false;
         ForeachChunkInRange(range, [&](auto &chunk) {
             chunk.second.permission = permission;
             MapInternal(chunk);
+        });
+        return true;
+    }
+
+    bool MemoryManager::SvcSetMemoryPermissionLocked(span<u8> range) {
+        std::unique_lock lock{mutex};
+        if (!CheckRangeLocked(range, [](const ChunkDescriptor &chunk) {
+                const auto type{chunk.state.type};
+                return type == memory::MemoryType::CodeMutable || type == memory::MemoryType::AliasCodeData;
+            }))
+            return false;
+        ForeachChunkInRange(range, [&](auto &chunk) {
+            chunk.second.attributes.isPermissionLocked = true;
         });
         return true;
     }
