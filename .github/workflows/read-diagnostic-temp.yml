@@ -1,0 +1,47 @@
+name: Temporary diagnostic ZIP inspection
+on:
+  push:
+    paths:
+      - '.github/workflows/read-diagnostic-temp.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and summarize diagnostic archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile, pathlib, re
+          p = pathlib.Path("diagnostic-1798860334938-10639-99bd6fcc-16f50065.zip")
+          with zipfile.ZipFile(p) as z:
+              print("ARCHIVE FILES:")
+              for i in z.infolist():
+                  print(f"{i.file_size:>10}  {i.filename}")
+              for i in z.infolist():
+                  if i.is_dir() or i.file_size > 8_000_000:
+                      continue
+                  name = i.filename.lower()
+                  if not (name.endswith((".log", ".txt", ".json", ".xml", ".csv"))):
+                      continue
+                  try:
+                      data = z.read(i).decode("utf-8", "replace")
+                  except Exception:
+                      continue
+                  print(f"\n===== BEGIN {i.filename} ({len(data)} chars) =====")
+                  lines = data.splitlines()
+                  if len(lines) <= 700:
+                      print(data)
+                  else:
+                      pats = re.compile(r"exception|fatal|error|failed|invalid|permissionlocked|setmemoryattribute|svc|crash|abort|signal|gpu|vulkan", re.I)
+                      hits = [n for n, line in enumerate(lines) if pats.search(line)]
+                      keep = set()
+                      for n in hits:
+                          keep.update(range(max(0,n-3), min(len(lines),n+5)))
+                      for n in sorted(keep)[:1200]:
+                          print(f"{n+1}: {lines[n]}")
+                  print(f"===== END {i.filename} =====")
+          PY
