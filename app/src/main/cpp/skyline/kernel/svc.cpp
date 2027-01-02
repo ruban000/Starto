@@ -103,23 +103,36 @@ namespace skyline::kernel::svc {
             return;
         }
 
-        memory::MemoryAttribute mask{static_cast<u8>(ctx.w2)};
-        memory::MemoryAttribute value{static_cast<u8>(ctx.w3)};
+        constexpr u32 UncachedMask{0x08};
+        constexpr u32 PermissionLockedMask{0x10};
+        constexpr u32 SupportedMask{UncachedMask | PermissionLockedMask};
+        const u32 mask{ctx.w2};
+        const u32 value{ctx.w3};
 
-        auto maskedValue{mask.value | value.value};
-        if (maskedValue != mask.value || !mask.isUncached || mask.isDeviceShared || mask.isBorrowed || mask.isIpcLocked) [[unlikely]] {
+        if ((mask & ~SupportedMask) || !mask || (value & ~mask) ||
+            ((mask & PermissionLockedMask) && !(value & PermissionLockedMask))) [[unlikely]] {
             ctx.w0 = result::InvalidCombination;
-            LOGW("'mask' invalid: 0x{:X}, 0x{:X}", mask.value, value.value);
+            LOGW("'mask' invalid: 0x{:X}, 0x{:X}", mask, value);
             return;
         }
 
-        if (!state.process->memory.SvcSetMemoryAttribute({address, size}, value.isUncached)) {
+        if (mask & PermissionLockedMask) {
+            if (!state.process->memory.SvcSetMemoryPermissionLocked({address, size})) [[unlikely]] {
+                ctx.w0 = result::InvalidState;
+                LOGW("PermissionLocked not allowed for memory range {} (0x{:X})", fmt::ptr(address), size);
+                return;
+            }
+        }
+
+        if ((mask & UncachedMask) &&
+            !state.process->memory.SvcSetMemoryAttribute({address, size}, (value & UncachedMask) != 0)) {
             ctx.w0 = result::InvalidState;
             LOGW("Attribute change rejected for range {} (0x{:X})", fmt::ptr(address), size);
             return;
         }
 
-        LOGD("Set CPU caching to {} at {} - {} (0x{:X} bytes)", static_cast<bool>(value.isUncached), fmt::ptr(address), fmt::ptr(address + size), size);
+        LOGD("Set memory attributes mask=0x{:X}, value=0x{:X} at {} - {} (0x{:X} bytes)",
+             mask, value, fmt::ptr(address), fmt::ptr(address + size), size);
         ctx.w0 = Result{};
     }
 
