@@ -63,6 +63,16 @@ namespace skyline::service::codec {
          */
         Result OpenHardwareOpusDecoderForMultiStreamEx(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        /**
+         * @brief Returns the required work buffer size for an extended Opus decoder [16.0.0+]
+         */
+        Result GetWorkBufferSizeExEx(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
+        /**
+         * @brief Returns the required work buffer size for an extended multi-stream Opus decoder [16.0.0+]
+         */
+        Result GetWorkBufferSizeForMultiStreamExEx(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x0, IHardwareOpusDecoderManager, OpenHardwareOpusDecoder),
             SFUNC(0x1, IHardwareOpusDecoderManager, GetWorkBufferSize),
@@ -72,6 +82,8 @@ namespace skyline::service::codec {
             SFUNC(0x5, IHardwareOpusDecoderManager, GetWorkBufferSizeEx),
             SFUNC(0x6, IHardwareOpusDecoderManager, OpenHardwareOpusDecoderForMultiStreamEx),
             SFUNC(0x7, IHardwareOpusDecoderManager, GetWorkBufferSizeForMultiStreamEx),
+            SFUNC(0x8, IHardwareOpusDecoderManager, GetWorkBufferSizeExEx),
+            SFUNC(0x9, IHardwareOpusDecoderManager, GetWorkBufferSizeForMultiStreamExEx),
         )
     };
 }
